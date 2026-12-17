@@ -85,6 +85,26 @@ export function clientIp(req: http.IncomingMessage, trustCloudflare: boolean): s
   return req.socket.remoteAddress ?? 'unknown';
 }
 
+/**
+ * True when Cloudflare says the client reached it over plain http or ws (SEC-0028): the relay
+ * only answers https and wss, whatever the Cloudflare zone's "Always Use HTTPS" setting. Only
+ * when the tunnel alone reaches the relay, as Cloudflare's headers can't be trusted otherwise.
+ */
+export function cameOverPlainHttp(req: http.IncomingMessage, trustCloudflare: boolean): boolean {
+  if (!trustCloudflare) return false;
+  const visitor = req.headers['cf-visitor'];
+  if (typeof visitor === 'string') {
+    try {
+      const scheme = (JSON.parse(visitor) as { scheme?: unknown }).scheme;
+      if (typeof scheme === 'string') return scheme.toLowerCase() !== 'https' && scheme.toLowerCase() !== 'wss';
+    } catch {
+      return true;
+    }
+  }
+  const proto = req.headers['x-forwarded-proto'];
+  return typeof proto === 'string' && proto.split(',')[0]!.trim().toLowerCase() !== 'https';
+}
+
 export function verifyHostSignature(key: string, text: string, sig: string): boolean {
   if (!HOST_KEY.test(key) || !SIGNATURE.test(sig)) return false;
   try {
@@ -151,6 +171,10 @@ export function createRelay(opts: RelayOptions): Relay {
     res.setHeader('Cache-Control', 'no-store');
     const path = pathOf(req.url);
     if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405, { Allow: 'GET' }).end();
+    // No web page may use the relay (browsers send Origin from pages; Quasar's app never does),
+    // and nothing over plain http.
+    if (req.headers.origin !== undefined) return void res.writeHead(403).end();
+    if (cameOverPlainHttp(req, trust)) return void res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Use https://\n');
     if (path === PATHS.health) return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok\n');
     if (path?.startsWith(PATHS.rooms)) {
       const room = path.slice(PATHS.rooms.length);
@@ -193,6 +217,7 @@ export function createRelay(opts: RelayOptions): Relay {
     };
     // Quasar's app sends no Origin; browsers always do. No web page may use the relay.
     if (req.headers.origin !== undefined) return refuse(403, 'Forbidden');
+    if (cameOverPlainHttp(req, trust)) return refuse(403, 'Forbidden');
     const path = pathOf(req.url);
     let route: { kind: 'host' } | { kind: 'join'; room: string } | { kind: 'accept'; ticket: string } | null = null;
     if (path === PATHS.host) route = { kind: 'host' };

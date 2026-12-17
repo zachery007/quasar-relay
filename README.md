@@ -206,6 +206,10 @@ at 30 MB per service.
 - **`/health` works on the server but not from outside:** check two things:
   - the tunnel's public hostname points at `relay:8080` (or `localhost:8080` without Docker);
   - Cloudflare shows no challenge on that hostname.
+- **A page says "Use https://", or the app can't connect over `http://`:** that's on purpose.
+  Behind Cloudflare the relay answers only `https://` and `wss://`. You can also turn on
+  **Always Use HTTPS** in Cloudflare (SSL/TLS → Edge Certificates), so browsers are sent there
+  instead.
 - **Docker won't start in the Proxmox container:** make sure **nesting** and **keyctl** are
   ticked under Options → Features, then restart the container.
 - **The build fails to download:** the container needs TCP 443 out to Docker Hub
