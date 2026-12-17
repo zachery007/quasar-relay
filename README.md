@@ -217,3 +217,6 @@ This is the server half of live sessions in Quasar, a desktop app for tabletop R
 It's published from the `relay/` folder of Quasar's main repository, where its tests live.
 Changes are made there and copied here, so edits made directly in this repository are
 overwritten by the next copy.
+
+Licensed under [CC BY 4.0](LICENSE.md): share and adapt it freely, crediting "Quasar relay by
+Quasar".
