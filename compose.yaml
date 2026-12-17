@@ -1,0 +1,50 @@
+# The Quasar relay and its Cloudflare Tunnel (DES-0027, SEC-0028). Everything this stack needs
+# is in this folder: the relay's source, data/ (its host list) and .env (the tunnel token).
+# Moving it to another machine = copying this folder there; see README.md.
+
+name: quasar-relay
+
+services:
+  relay:
+    build: .
+    image: quasar-relay:1
+    restart: unless-stopped
+    environment:
+      # Only the tunnel can reach the relay (no ports published), so Cloudflare's address
+      # header can be trusted for per-address limits.
+      RELAY_TRUST_CLOUDFLARE: "true"
+    volumes:
+      - ./data:/data
+    networks: [tunnel]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+      options: { max-size: 10m, max-file: "3" }
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Put your tunnel token in .env (see .env.example)}
+    depends_on:
+      relay:
+        condition: service_healthy
+    networks: [tunnel]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+      options: { max-size: 10m, max-file: "3" }
+
+networks:
+  tunnel: {}

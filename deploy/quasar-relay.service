@@ -1,0 +1,41 @@
+# The Quasar relay without Docker (relay/README.md, "Install without Docker"). Listens only on
+# 127.0.0.1, so only cloudflared on the same machine reaches it.
+[Unit]
+Description=Quasar relay (live sessions across networks)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=quasar-relay
+Environment=RELAY_DATA=/var/lib/quasar-relay RELAY_HOST=127.0.0.1 RELAY_PORT=8080 RELAY_TRUST_CLOUDFLARE=true NODE_ENV=production
+ExecStart=/usr/bin/node /opt/quasar-relay/dist/relay.cjs serve
+Restart=on-failure
+RestartSec=5
+
+# Lock it down: it only needs to read its program, write its host list and use the network.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+MemoryMax=256M
+TasksMax=100
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+{
+  "name": "quasar-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Quasar's home-server relay for live sessions (DES-0027). Built into a container; see README.md.",
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "esbuild src/cli.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/relay.cjs --external:bufferutil --external:utf-8-validate --legal-comments=none"
+  },
+  "dependencies": {
+    "ws": "8.23.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
