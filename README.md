@@ -14,8 +14,8 @@ Everything else comes from this repository.
 
 ## Pick a way to run it
 
-- **A. In a Proxmox container with Docker** (recommended): steps 1 to 6.
-- **B. On any Linux machine, NAS or PC that has Docker:** skip step 1, then follow steps 2 to 6.
+- **A. In a Proxmox container with Docker** (recommended): steps 1 to 7.
+- **B. On any Linux machine, NAS or PC that has Docker:** skip step 1, then follow steps 2 to 7.
 - **C. Without Docker** (Node and systemd on a Linux machine): see "Install without Docker".
 
 ### 1. Make the Proxmox container
@@ -70,6 +70,10 @@ The clone needs no GitHub account or password, since the repository is public.
 Quasar's app isn't a browser, so make sure Cloudflare doesn't challenge it on that hostname. If
 Bot Fight Mode or a WAF rule shows challenges, add a skip rule for this hostname.
 
+Recommended: in Cloudflare, go to **SSL/TLS → Edge Certificates** and turn on **Always Use
+HTTPS**. The relay refuses plain `http://` anyway; this setting sends browsers to `https://`
+instead of showing "Use https://".
+
 ### 4. Start it
 
 ```sh
@@ -81,7 +85,33 @@ docker compose ps              # the relay should be "healthy" and cloudflared "
 From any device, even on mobile data, open `https://quasar.<your domain>/health`. It should say
 `ok`.
 
-### 5. Allow the GM's computer to host
+### 5. Check it from outside
+
+Run the relay's own check. It goes out through Cloudflare and back in through the tunnel, the
+same way players reach the relay:
+
+```sh
+cd /opt/quasar-relay
+docker compose exec relay node /app/relay.cjs check quasar.<your domain>
+```
+
+It knocks on each door and checks that each one answers as it should:
+
+- the name resolves, and the health page says `ok`;
+- plain `http://` is refused;
+- unknown pages are 404;
+- browsers are refused;
+- WebSockets get through Cloudflare;
+- an unknown computer can't host;
+- joining a game that isn't open is refused.
+
+It needs no keys and changes nothing. It should end with **"10/10 passed. The relay is ready."**
+Anything marked FAIL has a line under it saying what to do.
+
+You can run the same check from any computer with Node.js 24 and a clone of this repository:
+`npm ci --ignore-scripts && npm run build && node dist/relay.cjs check quasar.<your domain>`.
+
+### 6. Allow the GM's computer to host
 
 1. In Quasar, open **Settings**. Under **This computer's device key**, click **Copy**.
 2. On the server, add the key once:
@@ -96,7 +126,11 @@ docker compose exec relay node /app/relay.cjs remove-host "GM laptop"   # shuts 
 The label is up to you (at most 60 characters). Players never need adding: the GM's Quasar
 admits them with one-time invites.
 
-### 6. Back it up
+Quasar's app doesn't use the relay yet: connecting through it comes with live sessions. Until
+then, steps 1 to 6 are the whole job. When Quasar can, its Settings will ask for the relay's
+address (`https://quasar.<your domain>`).
+
+### 7. Back it up
 
 Copy `data/` and `.env` somewhere safe; they're small. With those two and this repository, the
 relay can be rebuilt anywhere.
@@ -108,6 +142,7 @@ cd /opt/quasar-relay
 git fetch && git log --oneline HEAD..origin/main   # see what's new first, if you like
 git pull --ff-only
 docker compose up -d --build
+docker compose exec relay node /app/relay.cjs check quasar.<your domain>   # 10/10 passed
 ```
 
 Your `data/` and `.env` stay as they are: git ignores them.
@@ -146,7 +181,13 @@ feature.
    RELAY_DATA=/var/lib/quasar-relay node /opt/quasar-relay/dist/relay.cjs add-host <device key> "GM laptop"
    ```
 
-5. **To update later:**
+5. **Check it from outside** (see step 5 above):
+
+   ```sh
+   node /opt/quasar-relay/dist/relay.cjs check quasar.<your domain>
+   ```
+
+6. **To update later:**
 
    ```sh
    cd /opt/quasar-relay && git pull --ff-only && npm ci --ignore-scripts && npm run build && systemctl restart quasar-relay
