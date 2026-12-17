@@ -218,5 +218,18 @@ It's published from the `relay/` folder of Quasar's main repository, where its t
 Changes are made there and copied here, so edits made directly in this repository are
 overwritten by the next copy.
 
-Licensed under [CC BY 4.0](LICENSE.md): share and adapt it freely, crediting "Quasar relay by
-Quasar".
+## License
+
+Everything in this repository is licensed under the
+[Creative Commons Attribution 4.0 International License (CC BY 4.0)](LICENSE). That covers the
+source in `src/`, the `Dockerfile`, `compose.yaml`, the systemd unit in `deploy/`, and these
+instructions.
+
+You may share and adapt it for any purpose, including commercially, as long as you:
+
+- give credit ("Quasar relay by Quasar");
+- link to the license;
+- say whether you made changes.
+
+The relay's dependencies (`ws`, `esbuild`) and the container images it builds on (`node`,
+`cloudflare/cloudflared`) keep their own licenses.
