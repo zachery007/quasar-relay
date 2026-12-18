@@ -21,6 +21,10 @@ export interface RelayLimits {
   connectsPerMinute: number;
   /** Players waiting for the GM's app to take them, per room. */
   pendingPerRoom: number;
+  /** Players from one address joining one game at once (pen test L-2). */
+  pendingPerIpPerRoom: number;
+  /** Largest frame on a host's control socket, which only ever carries its hello (pen test L-4). */
+  maxHostFrameBytes: number;
   /** Players in one room, waiting ones included. */
   playersPerRoom: number;
   /** Time for a host to say hello, and for the GM's app to take a joining player. */
@@ -42,6 +46,8 @@ export const DEFAULT_LIMITS: RelayLimits = {
   maxPerIp: 32,
   connectsPerMinute: 120,
   pendingPerRoom: 8,
+  pendingPerIpPerRoom: 2,
+  maxHostFrameBytes: 4096,
   playersPerRoom: 100,
   handshakeMs: 10_000,
   maxFrameBytes: 1_572_864,
@@ -143,6 +149,7 @@ interface Pipe {
 
 interface Pending {
   room: string;
+  ip: string;
   player: WebSocket;
   timer: NodeJS.Timeout;
   buffered: [RawData, boolean][];
@@ -165,6 +172,10 @@ export function createRelay(opts: RelayOptions): Relay {
   let connections = 0;
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: limits.maxFrameBytes, perMessageDeflate: false, clientTracking: true });
+  // A host's control socket gets its own small frame limit: before its hello it is anyone's, and
+  // a 1.5 MB frame would be held in memory before any check could refuse it (pen test L-4).
+  const hostWss = new WebSocketServer({ noServer: true, maxPayload: limits.maxHostFrameBytes, perMessageDeflate: false, clientTracking: true });
+  const allClients = () => [...wss.clients, ...hostWss.clients];
 
   const server = http.createServer({ maxHeaderSize: 8192, requestTimeout: 10_000, headersTimeout: 10_000 }, (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -235,7 +246,7 @@ export function createRelay(opts: RelayOptions): Relay {
     }
     const counted = route.kind !== 'accept';
     const at = route;
-    wss.handleUpgrade(req, socket, head, (ws) => {
+    (route.kind === 'host' ? hostWss : wss).handleUpgrade(req, socket, head, (ws) => {
       connections += 1;
       if (counted) perIp.set(ip, (perIp.get(ip) ?? 0) + 1);
       alive.set(ws, true);
@@ -250,7 +261,7 @@ export function createRelay(opts: RelayOptions): Relay {
         }
       });
       if (at.kind === 'host') onHost(ws, (req.headers.host ?? '').trim());
-      else if (at.kind === 'join') onJoin(ws, at.room);
+      else if (at.kind === 'join') onJoin(ws, at.room, ip);
       else onAccept(ws, at.ticket);
     });
   });
@@ -311,15 +322,21 @@ export function createRelay(opts: RelayOptions): Relay {
     if (pending.get(ticket) === p) pending.delete(ticket);
   }
 
-  function onJoin(ws: WebSocket, room: string): void {
+  function onJoin(ws: WebSocket, room: string, ip: string): void {
     const r = rooms.get(room);
     if (!r) return ws.close(CLOSE.roomClosed, 'This game is not open');
-    const waiting = [...pending.values()].filter((p) => p.room === room).length;
+    const inRoom = [...pending.values()].filter((p) => p.room === room);
+    const waiting = inRoom.length;
     if (waiting >= limits.pendingPerRoom) return ws.close(CLOSE.roomFull, 'Too many people joining at once; try again');
+    // One address can't take every joining place in a game (pen test L-2).
+    if (inRoom.filter((p) => p.ip === ip).length >= limits.pendingPerIpPerRoom) {
+      return ws.close(CLOSE.roomFull, 'Too many people joining at once; try again');
+    }
     if (waiting + (pipes.get(room)?.size ?? 0) >= limits.playersPerRoom) return ws.close(CLOSE.roomFull, 'This game is full');
     const ticket = randomBytes(32).toString('base64url');
     const p: Pending = {
       room,
+      ip,
       player: ws,
       buffered: [],
       bytes: 0,
@@ -386,7 +403,7 @@ export function createRelay(opts: RelayOptions): Relay {
 
   // Keepalive, and dead connections dropped.
   const pinger = setInterval(() => {
-    for (const ws of wss.clients) {
+    for (const ws of allClients()) {
       if (alive.get(ws) === false) {
         ws.terminate();
         continue;
@@ -437,8 +454,9 @@ export function createRelay(opts: RelayOptions): Relay {
         clearInterval(pinger);
         clearInterval(revoker);
         for (const p of pending.values()) clearTimeout(p.timer);
-        for (const ws of wss.clients) ws.terminate();
+        for (const ws of allClients()) ws.terminate();
         wss.close();
+        hostWss.close();
         server.close(() => resolve());
         server.closeAllConnections();
       }),
